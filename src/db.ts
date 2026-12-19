@@ -12,7 +12,7 @@ export interface Lesson {
   title: string
   text: string
   createdAt: number
-  updatedAt: number
+  updatedAt?: number
 }
 
 export const db = new Dexie('studie-db') as Dexie & {
@@ -21,10 +21,6 @@ export const db = new Dexie('studie-db') as Dexie & {
 }
 
 db.version(1).stores({
-  subjects: '++id, name, createdAt',
-})
-
-db.version(2).stores({
   subjects: '++id, name, createdAt',
   lessons: '++id, subjectId, createdAt',
 })
