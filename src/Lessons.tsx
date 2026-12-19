@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
 import { Link, useParams } from 'react-router-dom'
 import { db } from './db'
+import PdfImport from './PdfImport'
 
 export default function Lessons() {
   const { subjectId } = useParams()
@@ -27,104 +28,98 @@ export default function Lessons() {
       setError('Geef de les een titel.')
       return
     }
-    const now = Date.now()
     await db.lessons.add({
       subjectId: id,
       title: cleanTitle,
       text: text.trim(),
-      createdAt: now,
-      updatedAt: now,
-    } as never)
+      createdAt: Date.now(),
+    })
     setTitle('')
     setText('')
     setError('')
   }
 
-  function startEdit(lessonId: number, t: string, body: string) {
+  function startEdit(lessonId: number, lessonTitle: string, lessonText: string) {
     setEditingId(lessonId)
-    setEditTitle(t)
-    setEditText(body)
-    setError('')
+    setEditTitle(lessonTitle)
+    setEditText(lessonText)
   }
 
   async function saveEdit(lessonId: number) {
     const cleanTitle = editTitle.trim()
     if (!cleanTitle) {
-      setError('De titel mag niet leeg zijn.')
+      setError('Geef de les een titel.')
       return
     }
     await db.lessons.update(lessonId, {
       title: cleanTitle,
       text: editText.trim(),
-      updatedAt: Date.now(),
     })
     setEditingId(null)
     setError('')
   }
 
-  async function removeLesson(lessonId: number, t: string) {
-    const ok = window.confirm(`Ben je zeker dat je de les "${t}" wilt verwijderen?`)
-    if (ok) {
-      await db.lessons.delete(lessonId)
-    }
+  async function removeLesson(lessonId: number, lessonTitle: string) {
+    if (!window.confirm(`Les "${lessonTitle}" verwijderen?`)) return
+    await db.lessons.delete(lessonId)
   }
 
   return (
     <div>
-      <p>
-        <Link to="/vakken">← Terug naar mijn vakken</Link>
-      </p>
       <h1>{subject?.name ?? 'Vak'}</h1>
 
-      <form className="card" onSubmit={addLesson}>
-        <h2>Nieuwe les toevoegen</h2>
-        <input
-          type="text"
-          value={title}
-          onChange={(e) => setTitle(e.target.value)}
-          placeholder="Titel van de les (bv. Krachten)"
-          aria-label="Titel van de les"
-          style={{ width: '100%', marginBottom: '0.5rem' }}
+      <form onSubmit={addLesson} className="card">
+        <label>
+          Titel
+          <input value={title} onChange={(e) => setTitle(e.target.value)} />
+        </label>
+
+        <PdfImport
+          onText={(t) => setText((prev) => (prev ? prev + '\n\n' + t : t))}
         />
-        <textarea
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          placeholder="Plak hier de tekst van de les"
-          aria-label="Tekst van de les"
-          rows={8}
-          style={{ width: '100%', marginBottom: '0.5rem' }}
-        />
-        <button type="submit">Les opslaan</button>
+
+        <label>
+          Tekst
+          <textarea
+            rows={8}
+            value={text}
+            onChange={(e) => setText(e.target.value)}
+          />
+        </label>
+
+        {error && <p className="error">{error}</p>}
+        <button type="submit">Versturen</button>
       </form>
-
-      {error && <p className="warning">{error}</p>}
-
-      {lessons && lessons.length === 0 && (
-        <p className="muted">
-          Nog geen lessen in dit vak. Voeg hierboven je eerste les toe.
-        </p>
-      )}
 
       {lessons?.map((l) => (
         <div key={l.id} className="card">
           {editingId === l.id ? (
             <>
-              <input
-                type="text"
-                value={editTitle}
-                onChange={(e) => setEditTitle(e.target.value)}
-                aria-label="Nieuwe titel"
-                style={{ width: '100%', marginBottom: '0.5rem' }}
+              <label>
+                Titel
+                <input
+                  value={editTitle}
+                  onChange={(e) => setEditTitle(e.target.value)}
+                />
+              </label>
+
+              <PdfImport
+                onText={(t) =>
+                  setEditText((prev) => (prev ? prev + '\n\n' + t : t))
+                }
               />
-              <textarea
-                value={editText}
-                onChange={(e) => setEditText(e.target.value)}
-                aria-label="Nieuwe tekst"
-                rows={8}
-                style={{ width: '100%', marginBottom: '0.5rem' }}
-              />
+
+              <label>
+                Tekst
+                <textarea
+                  rows={8}
+                  value={editText}
+                  onChange={(e) => setEditText(e.target.value)}
+                />
+              </label>
+
               <div className="row">
-                <button onClick={() => saveEdit(l.id)}>Opslaan</button>
+                <button onClick={() => saveEdit(l.id!)}>Opslaan</button>
                 <button className="secondary" onClick={() => setEditingId(null)}>
                   Annuleren
                 </button>
@@ -138,11 +133,11 @@ export default function Lessons() {
                   <Link to={`/vakken/${subjectId}/les/${l.id}`}>Lezen</Link>
                   <button
                     className="secondary"
-                    onClick={() => startEdit(l.id, l.title, l.text)}
+                    onClick={() => startEdit(l.id!, l.title, l.text)}
                   >
                     Wijzigen
                   </button>
-                  <button className="danger" onClick={() => removeLesson(l.id, l.title)}>
+                  <button className="danger" onClick={() => removeLesson(l.id!, l.title)}>
                     Verwijderen
                   </button>
                 </div>
