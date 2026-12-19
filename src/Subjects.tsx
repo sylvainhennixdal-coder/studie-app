@@ -1,5 +1,6 @@
 import { useState } from 'react'
 import { useLiveQuery } from 'dexie-react-hooks'
+import { Link } from 'react-router-dom'
 import { db } from './db'
 
 export default function Subjects() {
@@ -99,7 +100,9 @@ export default function Subjects() {
             </>
           ) : (
             <>
-              <strong>{s.name}</strong>
+              <Link to={`/vakken/${s.id}`}>
+                <strong>{s.name}</strong>
+              </Link>
               <div className="row">
                 <button
                   className="secondary"

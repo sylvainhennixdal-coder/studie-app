@@ -1,5 +1,7 @@
 import { HashRouter, NavLink, Route, Routes } from 'react-router-dom'
 import Subjects from './Subjects'
+import Lessons from './Lessons'
+import LessonRead from './LessonRead'
 
 function Home() {
   return (
@@ -27,6 +29,8 @@ export default function App() {
         <Routes>
           <Route path="/" element={<Home />} />
           <Route path="/vakken" element={<Subjects />} />
+          <Route path="/vakken/:subjectId" element={<Lessons />} />
+          <Route path="/vakken/:subjectId/les/:lessonId" element={<LessonRead />} />
         </Routes>
       </main>
     </HashRouter>
