@@ -1,6 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
+import { useLiveQuery } from 'dexie-react-hooks'
 import { db, type Lesson } from './db'
+import { buildExercisePrompt } from './ExercisePrompt'
+import { parseExerciseFile, type ExerciseFile } from './exerciseTypes'
 
 const STUDY_MINUTES = 20
 const BREAK_MINUTES = 5
@@ -16,8 +19,17 @@ function pickDutchVoice(): SpeechSynthesisVoice | undefined {
 
 export default function LessonRead() {
   const { subjectId, lessonId } = useParams()
+  const lessonIdNum = Number(lessonId)
   const [lesson, setLesson] = useState<Lesson | null>(null)
   const [notFound, setNotFound] = useState(false)
+
+  // Oefeningen opgeslagen voor deze les
+  const savedExercises = useLiveQuery(
+    () => db.exercises.where('lessonId').equals(lessonIdNum).sortBy('createdAt'),
+    [lessonIdNum],
+  )
+  const [answers, setAnswers] = useState<Record<number, string>>({})
+  const [shown, setShown] = useState<Record<number, boolean>>({})
 
   // Minuteur
   const [isBreak, setIsBreak] = useState(false)
@@ -31,12 +43,22 @@ export default function LessonRead() {
   const [message, setMessage] = useState('')
   const utterRef = useRef<SpeechSynthesisUtterance | null>(null)
 
+  // Prompt d'exercices
+  const [promptText, setPromptText] = useState('')
+  const [copied, setCopied] = useState(false)
+
+  // Import des exercices (JSON collé)
+  const [jsonInput, setJsonInput] = useState('')
+  const [importError, setImportError] = useState('')
+  const [importPreview, setImportPreview] = useState<ExerciseFile | null>(null)
+  const [saving, setSaving] = useState(false)
+
   useEffect(() => {
-    db.lessons.get(Number(lessonId)).then((l) => {
+    db.lessons.get(lessonIdNum).then((l) => {
       if (l) setLesson(l)
       else setNotFound(true)
     })
-  }, [lessonId])
+  }, [lessonIdNum])
 
   // Minuteur : une fois par seconde
   useEffect(() => {
@@ -113,6 +135,48 @@ export default function LessonRead() {
     }
   }
 
+  function checkExercises() {
+    setImportError('')
+    setImportPreview(null)
+    try {
+      const file = parseExerciseFile(jsonInput)
+      setImportPreview(file)
+    } catch (e) {
+      setImportError(e instanceof Error ? e.message : 'Onbekende fout.')
+    }
+  }
+
+  // Remplace les exercices de la leçon par ceux du JSON
+  async function saveExercises() {
+    if (!importPreview) return
+    setSaving(true)
+    setImportError('')
+    try {
+      const now = Date.now()
+      await db.transaction('rw', db.exercises, async () => {
+        await db.exercises.where('lessonId').equals(lessonIdNum).delete()
+        await db.exercises.bulkAdd(
+          importPreview.exercises.map((ex, i) => ({
+            lessonId: lessonIdNum,
+            question: ex.question,
+            answer: ex.answer,
+            explanation: ex.explanation,
+            createdAt: now + i,
+          })),
+        )
+      })
+      setAnswers({})
+      setShown({})
+      setJsonInput('')
+      setImportPreview(null)
+      setMessage('Oefeningen opgeslagen.')
+    } catch {
+      setImportError('Opslaan is mislukt. Probeer het opnieuw.')
+    } finally {
+      setSaving(false)
+    }
+  }
+
   if (notFound) {
     return (
       <div>
@@ -182,6 +246,105 @@ export default function LessonRead() {
           </label>
         </div>
         {message && <p className="warning">{message}</p>}
+      </section>
+
+      <section className="card">
+        <div className="row">
+          <button
+            onClick={() => {
+              setPromptText(buildExercisePrompt(lesson.title, lesson.text))
+              setCopied(false)
+            }}
+          >
+            Prompt d'exercices maken
+          </button>
+          {promptText && (
+            <button
+              className="secondary"
+              onClick={async () => {
+                await navigator.clipboard.writeText(promptText)
+                setCopied(true)
+              }}
+            >
+              {copied ? 'Gekopieerd ✓' : 'Kopiëren'}
+            </button>
+          )}
+        </div>
+        {promptText && (
+          <textarea
+            readOnly
+            value={promptText}
+            rows={12}
+            aria-label="Prompt d'exercices"
+            style={{ width: '100%', marginTop: '0.5rem' }}
+          />
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Oefeningen importeren</h2>
+        <p className="muted">
+          Plak hier het JSON-antwoord van de AI. De vorige oefeningen van deze les worden vervangen.
+        </p>
+        <textarea
+          value={jsonInput}
+          onChange={(e) => setJsonInput(e.target.value)}
+          rows={8}
+          aria-label="JSON met oefeningen"
+          style={{ width: '100%' }}
+        />
+        <div className="row" style={{ marginTop: '0.5rem' }}>
+          <button onClick={checkExercises} disabled={!jsonInput.trim()}>
+            Controleren
+          </button>
+          {importPreview && (
+            <button onClick={saveExercises} disabled={saving}>
+              {saving ? 'Opslaan…' : 'Opslaan'}
+            </button>
+          )}
+        </div>
+        {importError && <p className="warning">{importError}</p>}
+        {importPreview && (
+          <p>✓ {importPreview.exercises.length} oefeningen gevonden.</p>
+        )}
+      </section>
+
+      <section className="card">
+        <h2>Oefeningen</h2>
+        {savedExercises && savedExercises.length === 0 && (
+          <p className="muted">Nog geen oefeningen voor deze les.</p>
+        )}
+        {savedExercises?.map((ex, i) => (
+          <div key={ex.id} style={{ marginBottom: '1rem' }}>
+            <p>
+              <strong>
+                {i + 1}. {ex.question}
+              </strong>
+            </p>
+            <input
+              value={answers[ex.id!] ?? ''}
+              onChange={(e) => setAnswers({ ...answers, [ex.id!]: e.target.value })}
+              aria-label={`Antwoord op oefening ${i + 1}`}
+              style={{ width: '100%' }}
+            />
+            <div className="row" style={{ marginTop: '0.25rem' }}>
+              <button
+                className="secondary"
+                onClick={() => setShown({ ...shown, [ex.id!]: true })}
+              >
+                Nakijken
+              </button>
+            </div>
+            {shown[ex.id!] && (
+              <div className="card">
+                <p>
+                  <strong>Antwoord:</strong> {ex.answer}
+                </p>
+                <p className="muted">{ex.explanation}</p>
+              </div>
+            )}
+          </div>
+        ))}
       </section>
 
       <article style={{ whiteSpace: 'pre-wrap', lineHeight: 1.6, fontSize: 18 }}>
